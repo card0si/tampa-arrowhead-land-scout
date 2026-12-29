@@ -1,9 +1,12 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#101b19"><meta name="robots" content="noindex,nofollow">
-<title>Tampa Arrowhead Land Scout · V2</title>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
+<meta name="theme-color" content="#0c1210">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="robots" content="noindex,nofollow">
+<title>Tampa Arrowhead Land Scout</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
 <link rel="stylesheet" href="./styles.css">
 <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
@@ -11,49 +14,84 @@
 </head>
 <body>
 <div id="app">
-<header class="topbar"><div class="brand"><span class="logo" aria-hidden="true">⌖</span><div><h1>Tampa Arrowhead</h1><p>LAND SCOUT · FIELD MODE</p></div></div><div class="top-actions"><button id="locate" title="My location">◎ <span>Locate</span></button><button id="fullscreen" title="Fullscreen">⛶</button><span class="parked">Use only while parked</span></div></header>
-<main class="workspace">
-<section id="map-area"><div id="map" aria-label="Interactive scouting map"></div>
-<div class="map-toolbar"><button id="inspect-mode" aria-pressed="false">⌖ Inspect terrain</button><button id="pin-mode" aria-pressed="false">＋ Drop pin</button><button id="jump-toggle" class="hidden" aria-expanded="false">Rivers</button></div>
-<div id="river-menu" class="floating hidden"><h3>Jump to river corridor</h3><div id="rivers"></div></div>
-<div id="map-hint" class="map-hint">Tap Inspect to sample terrain, or drop a pin to save a property.</div>
-<div id="layer-status" class="status-stack" aria-live="polite"></div>
-</section>
-<aside id="panel" aria-label="Scouting tools">
-<div class="sheet-handle"></div><div class="panel-head"><div><span class="eyebrow">TAMPA BAY</span><h2 id="panel-title">Field Scout</h2></div><button id="panel-toggle" aria-expanded="true" aria-label="Collapse panel">−</button></div>
-<nav class="tabs compact-tabs" aria-label="Workspace"><button data-tab="home" class="active">Home</button><button data-tab="watchlist">Saved <span id="count">0</span></button></nav>
-<div class="panel-body" id="panel-body">
-<section data-page="home" class="page">
-<div class="reference-hero"><span class="ref-badge">HARNEY BENCHMARK</span><h3>711 Harney Road</h3><p id="home-ref-status">Reference address unverified · USGS Harney corridor anchor</p><button id="search-similar" class="primary wide-action">Search Similar to 711 Harney Rd</button></div>
-<div class="quick-grid">
-<button id="reference-spot" class="quick-action"><span class="quick-icon">◎</span><span>Reference Spot</span><small>View / correct pin</small></button>
-<button id="key-areas" class="quick-action"><span class="quick-icon">◇</span><span>Key Areas</span><small>Compare corridors</small></button>
-<button id="lidar-toggle" class="quick-action" aria-pressed="false"><span class="quick-icon">▤</span><span>LiDAR Toggle</span><small id="lidar-state">Off</small></button>
-<button id="find-properties" class="quick-action"><span class="quick-icon">⌕</span><span>Find Properties for Sale</span><small>Open listing searches</small></button>
-<button id="quick-message" class="quick-action wide-action"><span class="quick-icon">✉</span><span>Quick Landowner Message</span><small>Copy a permission request</small></button>
+  <div id="map" aria-label="Satellite and LiDAR map"></div>
+
+  <header class="top glass">
+    <form id="search-form" class="search" role="search">
+      <label class="sr" for="search">Search address or place</label>
+      <input id="search" type="search" enterkeyhint="search" autocomplete="off" placeholder="Search address or place" spellcheck="false">
+      <button type="submit" class="icon-btn" aria-label="Search">Go</button>
+    </form>
+    <button type="button" id="gps" class="icon-btn" aria-label="Near me">◎</button>
+    <button type="button" id="saved-btn" class="icon-btn saved-btn" aria-label="Saved pins">
+      <span aria-hidden="true">★</span>
+      <span id="pin-count" class="badge" hidden>0</span>
+    </button>
+  </header>
+
+  <div class="chips-wrap">
+    <button type="button" id="chips-toggle" class="chip chip-toggle glass" aria-expanded="true" aria-controls="chips">Areas</button>
+    <div id="chips" class="chips" role="list"></div>
+  </div>
+
+  <div id="swipe" class="swipe" hidden>
+    <div class="swipe-line"></div>
+    <button type="button" id="swipe-handle" class="swipe-handle" aria-label="Drag to compare satellite and LiDAR">
+      <span>‹ ›</span>
+    </button>
+    <span class="swipe-tag left">Satellite</span>
+    <span class="swipe-tag right">LiDAR</span>
+  </div>
+
+  <div class="zoom-stack glass">
+    <button type="button" id="zoom-in" aria-label="Zoom in">+</button>
+    <button type="button" id="zoom-out" aria-label="Zoom out">−</button>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <section id="results" class="results" hidden aria-label="Detected spots"></section>
+
+  <div class="dock glass" id="dock">
+    <div id="blend-row" class="blend-row" hidden>
+      <span>Sat</span>
+      <input id="blend" type="range" min="0" max="100" value="55" aria-label="LiDAR blend opacity">
+      <span>LiDAR</span>
+    </div>
+    <div class="modes" role="tablist" aria-label="View mode">
+      <button type="button" data-mode="sat" class="mode active" aria-pressed="true">Satellite</button>
+      <button type="button" data-mode="lidar" class="mode" aria-pressed="false">LiDAR</button>
+      <button type="button" data-mode="blend" class="mode" aria-pressed="false">Blend</button>
+      <button type="button" data-mode="swipe" class="mode" aria-pressed="false">Swipe</button>
+    </div>
+    <div class="dock-row">
+      <button type="button" id="slope" class="pill" aria-pressed="false">Slope</button>
+      <button type="button" id="labels" class="pill on" aria-pressed="true">Labels</button>
+      <button type="button" id="scan" class="scan">Scan Area</button>
+    </div>
+    <div id="scan-progress" class="progress" hidden>
+      <div class="progress-bar"><i id="progress-fill"></i></div>
+      <span id="progress-text">Sampling terrain…</span>
+    </div>
+    <div id="zoom-prompt" class="zoom-prompt" hidden>
+      <span>Zoom in a bit closer to scan terrain</span>
+      <button type="button" id="zoom-closer">Zoom in</button>
+    </div>
+  </div>
+
+  <section id="inspect" class="sheet glass" hidden aria-label="Point inspection"></section>
+
+  <aside id="drawer" class="drawer glass" hidden aria-label="Saved pins">
+    <div class="drawer-head">
+      <h2>Saved pins</h2>
+      <button type="button" id="drawer-close" class="icon-btn" aria-label="Close saved pins">×</button>
+    </div>
+    <div id="saved-list" class="saved-list"></div>
+    <div class="drawer-foot">
+      <button type="button" id="export-pins">Share coordinates</button>
+    </div>
+  </aside>
 </div>
-<div class="quick-secondary"><button data-tab="layers">Map layers</button><button data-tab="guide">Field guide</button></div>
-<p class="fine field-note">Private land only with written permission. Zones are broad landform comparisons, not artifact locations or access permissions.</p>
-</section>
-<section data-page="reference" class="page hidden"><div id="reference-content"></div></section>
-<section data-page="areas" class="page hidden"><div id="areas-content"></div></section>
-<section data-page="message" class="page hidden"><div id="quick-message-content"></div></section>
-<section data-page="watchlist" class="page hidden">
-<div class="action-row"><button id="add-property" class="primary">＋ Add property</button><button id="import-csv">CSV import</button></div>
-<details class="fold"><summary>Sort, filters and backups</summary><div class="filter-grid"><label>Sort<select id="sort"><option value="score">Potential score</option><option value="similarity">Harney similarity</option><option value="price">Price (low first)</option><option value="acreage">Acreage (high first)</option><option value="ppa">Price per acre</option></select></label><label>County<select id="county-filter"><option value="">All counties</option></select></label><label>Status<select id="status-filter"><option value="">All statuses</option></select></label></div>
-<div class="storage"><p>Saved locally in this browser. Export JSON for a complete backup.</p><div class="action-row wrap"><button id="export-json">Export JSON</button><button id="import-json">Import JSON</button><button id="export-csv">Export CSV</button></div></div></details><div id="watchlist"></div>
-</section>
-<section data-page="layers" class="page hidden"><p class="intro">Advanced map controls. Use LiDAR Toggle on Home for a quick on/off switch.</p><div id="layers"></div><label class="switch-row"><span>Hillshade blend</span><select id="blend"><option value="multiply">Multiply</option><option value="soft-light">Soft light</option><option value="normal">Plain</option></select></label><p class="fine">3DEP and NHD are live government services. Coverage and response times vary. Zoom in for creeks and springs.</p></section>
-<section data-page="find" class="page hidden"><h3>Find land for sale</h3><div id="area-search-context"></div><p class="intro">Choose a county, open a listing search, then save a listing you like.</p><button id="find-import" class="primary wide-action">＋ Save a listing</button><div class="form-grid"><label>County<select id="search-county"></select></label><label>Search mode<select id="search-mode"><option value="undeveloped land">Undeveloped land</option><option value="acreage">Acreage</option><option value="creek OR riverfront">Creek / riverfront</option></select></label><label>Minimum acres<input id="search-acres" type="number" min="0" step="any" placeholder="Any"></label><label>Maximum price ($)<input id="search-price" type="number" min="0" step="any" placeholder="Any"></label></div><div id="search-links"></div><details class="fold"><summary>Parcel records and filters</summary><button id="copy-filters">Copy chosen filters</button><h3>County parcel directory</h3><div id="directory"></div></details></section>
-<section data-page="guide" class="page hidden"><h3>Reading Florida landforms</h3><div class="guide-card"><h4>Look for subtle dry rises</h4><p>Paleoindian, Archaic and Woodland peoples often camped near reliable fresh water. Dry sandy terraces, low ridges and hammock edges just above floodplains may be promising. Just a few feet of relief can matter.</p></div><div class="guide-card"><h4>Read the water and ground</h4><p>Look at creek confluences, bends, spring runs and wetland edges. Favor wooded or older pasture ground. Mining, especially phosphate mining around Polk County and the Peace River, canals, subdivisions, borrow pits and grading may indicate disturbance.</p></div><div class="guide-card"><h4>Respect the site</h4><p>Never target mounds, shell deposits or possible burials. Leave them alone. LiDAR cannot detect buried arrowheads. A scouting score is not archaeological evidence, and a single pin does not describe an entire parcel. Modern waterways can differ from historic ones.</p></div><div class="legal"></div><h3>Scouting rubric</h3><p class="fine">Water proximity 25 · Terrace/ridge 25 · Confluence/bend/spring 20 · Undisturbed land 20 · Acreage 10. Unknown criteria remain unknown.</p><h3>County parcel directory</h3><div id="guide-directory"></div></section>
-<section data-page="inspect" class="page hidden"><div id="inspection"></div></section>
-<section data-page="detail" class="page hidden"><div id="property-detail"></div></section>
-</div></aside>
-</main>
-</div>
-<dialog id="property-dialog"><form id="property-form" method="dialog"><div class="dialog-head"><h2 id="property-dialog-title">Add property</h2><button type="button" data-close="property-dialog" aria-label="Close">×</button></div><p class="fine">Enter coordinates, submit an address to geocode, or drop a pin. Only enough information to identify the property is required.</p><div class="form-grid"><label class="wide">Listing URL<input name="listing_url" type="url" placeholder="https://…"></label><label class="wide">Name / label<input name="name" placeholder="Example: wooded acreage"></label><label class="wide">Address<input name="address" placeholder="Street or rural property description"></label><label class="wide">Coordinates<input name="coords" placeholder="27.93, -82.15"></label><label>Price ($)<input name="price" inputmode="decimal" placeholder="Optional"></label><label>Acreage<input name="acreage" inputmode="decimal" placeholder="Optional"></label><label>County<select name="county"><option value="">Unknown / detect</option></select></label><label>Parcel ID<input name="parcel_id"></label><label>Ownership<select name="ownership"><option>Unknown</option><option>Private — confirmed</option><option>Public</option><option>Uncertain</option></select></label><label>Status<select name="status"></select></label><label class="wide">Notes<textarea name="notes" rows="3"></textarea></label></div><div id="geocode-results"></div><p id="form-error" class="error" role="alert"></p><div class="action-row wrap"><button type="button" id="geocode">Find address</button><button type="button" id="form-pin">Choose map pin</button><button type="submit" class="primary">Save property</button></div><p class="fine">If a location cannot be resolved, save a descriptive unpinned entry and correct it later.</p></form></dialog>
-<dialog id="csv-dialog"><div class="dialog-head"><h2>Import CSV</h2><button data-close="csv-dialog" aria-label="Close">×</button></div><p class="fine">Preview before saving. Address-only rows can be geocoded one at a time; failed or canceled matches remain unpinned.</p><div class="action-row wrap"><button id="csv-template">Download template</button><label class="file-button">Choose CSV<input id="csv-file" type="file" accept=".csv,text/csv"></label></div><div id="csv-preview"></div><label class="check"><input id="csv-geocode" type="checkbox" checked> Geocode address-only rows</label><label class="check"><input id="csv-dupes" type="checkbox" checked> Skip duplicates</label><div id="csv-progress" aria-live="polite"></div><div class="action-row"><button id="csv-save" class="primary" disabled>Import rows</button><button id="csv-cancel">Cancel</button></div></dialog>
-<input id="json-file" type="file" accept=".json,application/json" hidden>
-<div id="toast" role="status" aria-live="polite"></div>
-<noscript>This app requires JavaScript.</noscript>
-</body></html>
+<noscript>This app needs JavaScript.</noscript>
+</body>
+</html>
