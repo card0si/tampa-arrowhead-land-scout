@@ -2,6 +2,8 @@
 
 const DEM = 'https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer';
 const SAT_URL = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
+const USGS_SAT_URL = 'https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}';
+const ESRI_ALT_SAT_URL = 'https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
 const LABEL_URL = 'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}';
 const ESRI_GEO = 'https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/findAddressCandidates';
 const NOMINATIM = 'https://nominatim.openstreetmap.org/search';
@@ -83,6 +85,126 @@ function dynamicURL(c, raster) {
   });
 }
 
+function imageURL(template, z, x, y) {
+  const n = 2 ** z;
+  return template.replace('{z}', z).replace('{x}', ((x % n) + n) % n).replace('{y}', y);
+}
+
+let esriFailures = 0;
+let preferUsgsUntil = 0;
+
+function makeSatelliteLayer() {
+  const Layer = L.GridLayer.extend({
+    createTile(coords, done) {
+      const box = document.createElement('div');
+      box.className = 'satellite-tile';
+      box.style.width = '256px';
+      box.style.height = '256px';
+      const n = 2 ** coords.z;
+      if (coords.y < 0 || coords.y >= n) {
+        setTimeout(() => done(null, box), 0);
+        return box;
+      }
+      const x = ((coords.x % n) + n) % n;
+      const fallbackZoom = Math.min(coords.z, 16);
+      const diff = coords.z - fallbackZoom;
+      const scale = 2 ** diff;
+      const fx = Math.floor(x / scale);
+      const fy = Math.floor(coords.y / scale);
+      const esri = { source: 'esri', url: imageURL(SAT_URL, coords.z, x, coords.y), scale: 1 };
+      const usgs = { source: 'usgs', url: imageURL(USGS_SAT_URL, fallbackZoom, fx, fy), scale };
+      const alternate = { source: 'esri-alt', url: imageURL(ESRI_ALT_SAT_URL, coords.z, x, coords.y), scale: 1 };
+      const candidates = Date.now() < preferUsgsUntil ? [usgs, esri, alternate] : [esri, usgs, alternate];
+      let attempt = 0;
+      let timer = 0;
+      let current = null;
+      let finished = false;
+
+      function stop() {
+        clearTimeout(timer);
+        if (current) {
+          current.onload = null;
+          current.onerror = null;
+        }
+      }
+      box._cancelLoad = () => {
+        finished = true;
+        stop();
+        if (current && !current.complete) current.removeAttribute('src');
+        box._cancelLoad = null;
+      };
+      const layer = this;
+      function next() {
+        if (finished) return;
+        stop();
+        box.textContent = '';
+        current = null;
+        if (attempt >= candidates.length) {
+          finished = true;
+          box._cancelLoad = null;
+          done(new Error('Satellite imagery unavailable'), box);
+          return;
+        }
+        const choice = candidates[attempt++];
+        const img = document.createElement('img');
+        current = img;
+        img.alt = '';
+        img.draggable = false;
+        img.decoding = 'async';
+        img.referrerPolicy = 'no-referrer';
+        img.className = 'satellite-image';
+        img.style.width = (256 * choice.scale) + 'px';
+        img.style.height = (256 * choice.scale) + 'px';
+        img.style.left = choice.source === 'usgs' ? (-(x - fx * scale) * 256) + 'px' : '0px';
+        img.style.top = choice.source === 'usgs' ? (-(coords.y - fy * scale) * 256) + 'px' : '0px';
+        let settled = false;
+        function fail() {
+          if (finished || settled) return;
+          settled = true;
+          if (choice.source === 'esri') {
+            esriFailures++;
+            if (esriFailures >= 3) preferUsgsUntil = Date.now() + 60000;
+          }
+          next();
+        }
+        img.onload = () => {
+          if (finished || settled) return;
+          if (!img.naturalWidth) { fail(); return; }
+          settled = true;
+          finished = true;
+          clearTimeout(timer);
+          box._cancelLoad = null;
+          box.dataset.source = choice.source;
+          if (choice.source === 'esri') esriFailures = 0;
+          done(null, box);
+        };
+        img.onerror = () => {
+          if (choice.source === 'esri' && !finished && !settled) layer.fire('tileerror', { tile: box, coords });
+          fail();
+        };
+        timer = setTimeout(fail, 8000);
+        box.appendChild(img);
+        img.src = choice.url;
+      }
+      next();
+      return box;
+    }
+  });
+  const layer = new Layer({
+    pane: 'satPane',
+    minZoom: 0,
+    maxZoom: 20,
+    tileSize: 256,
+    opacity: 1,
+    updateWhenIdle: false,
+    updateWhenZooming: false,
+    keepBuffer: 2,
+    attribution: 'Esri, Maxar, Earthstar Geographics; fallback USGS The National Map'
+  });
+  layer.on('tileunload', (e) => { if (e.tile && e.tile._cancelLoad) e.tile._cancelLoad(); });
+  return layer;
+}
+
 function makeDynamicLayer(pane, raster, attribution) {
   const Layer = L.GridLayer.extend({
     createTile(coords, done) {
@@ -91,16 +213,54 @@ function makeDynamicLayer(pane, raster, attribution) {
       img.decoding = 'async';
       const url = dynamicURL(coords, raster);
       if (!url) {
-        queueMicrotask(() => done(null, img));
+        setTimeout(() => done(null, img), 0);
         return img;
       }
-      img.onload = () => done(null, img);
-      img.onerror = () => done(new Error('tile'), img);
-      img.src = url;
+      let attempt = 0;
+      let timer = 0;
+      let finished = false;
+      img._cancelLoad = () => {
+        finished = true;
+        clearTimeout(timer);
+        img.onload = null;
+        img.onerror = null;
+        img._cancelLoad = null;
+      };
+      function load() {
+        if (finished) return;
+        attempt++;
+        const thisAttempt = attempt;
+        function fail() {
+          if (finished || thisAttempt !== attempt) return;
+          clearTimeout(timer);
+          img.onload = null;
+          img.onerror = null;
+          if (attempt < 3) {
+            timer = setTimeout(load, 500 * attempt);
+          } else {
+            finished = true;
+            img._cancelLoad = null;
+            done(new Error('tile'), img);
+          }
+        }
+        img.onload = () => {
+          if (finished) return;
+          finished = true;
+          clearTimeout(timer);
+          img._cancelLoad = null;
+          done(null, img);
+        };
+        img.onerror = fail;
+        timer = setTimeout(fail, 15000);
+        img.src = attempt === 1 ? url : url + '&retry=' + attempt + '-' + Date.now();
+      }
+      load();
       return img;
     }
   });
-  return new Layer({ pane, attribution, maxZoom: 18, maxNativeZoom: 16, tileSize: 256, updateWhenIdle: true, keepBuffer: 1 });
+  const layer = new Layer({ pane, attribution, maxZoom: 20, maxNativeZoom: 16, tileSize: 256, updateWhenIdle: true, keepBuffer: 1 });
+  layer.on('tileunload', (e) => { if (e.tile && e.tile._cancelLoad) e.tile._cancelLoad(); });
+  return layer;
 }
 
 function loadPins() {
@@ -147,7 +307,7 @@ function initMap() {
     zoom: HARNEY.zoom,
     zoomControl: false,
     attributionControl: true,
-    maxZoom: 18,
+    maxZoom: 20,
     minZoom: 5
   });
 
@@ -155,18 +315,17 @@ function initMap() {
   map.createPane('lidarPane').style.zIndex = '300';
   map.createPane('slopePane').style.zIndex = '340';
   map.createPane('labelPane').style.zIndex = '450';
-  map.getPane('labelPane').style.pointerEvents = 'none';
+  ['satPane', 'lidarPane', 'slopePane', 'labelPane'].forEach((name) => {
+    map.getPane(name).style.pointerEvents = 'none';
+  });
 
-  satLayer = L.tileLayer(SAT_URL, {
-    pane: 'satPane',
-    maxZoom: 18,
-    attribution: 'Esri, Maxar, Earthstar Geographics'
-  }).addTo(map);
+  satLayer = makeSatelliteLayer().addTo(map);
 
   lidarLayer = makeDynamicLayer('lidarPane', 'Hillshade Multidirectional', 'USGS 3DEP');
   slopeLayer = makeDynamicLayer('slopePane', 'Slope Map', 'USGS 3DEP slope');
   labelsLayer = L.tileLayer(LABEL_URL, {
     pane: 'labelPane',
+    maxNativeZoom: 18,
     maxZoom: 18,
     attribution: 'Esri'
   }).addTo(map);
@@ -179,6 +338,26 @@ function initMap() {
   lidarLayer.on('tileload load', syncSwipe);
   applyMode();
   renderSavedMarkers();
+
+  const refreshMap = () => {
+    if (!map || document.visibilityState === 'hidden') return;
+    map.invalidateSize({ pan: false });
+    syncSwipe();
+  };
+  window.addEventListener('pageshow', refreshMap);
+  window.addEventListener('orientationchange', () => setTimeout(refreshMap, 200));
+  document.addEventListener('visibilitychange', refreshMap);
+  if (window.ResizeObserver) {
+    let last = '';
+    new ResizeObserver(() => {
+      const el = map.getContainer();
+      const size = el.clientWidth + 'x' + el.clientHeight;
+      if (size !== last) {
+        last = size;
+        refreshMap();
+      }
+    }).observe(map.getContainer());
+  }
 }
 
 function setLayerVisible(layer, on) {
@@ -190,8 +369,12 @@ function setLayerVisible(layer, on) {
 function applyMode() {
   if (!map) return;
   const lidarPane = map.getPane('lidarPane');
+  if (mode !== 'swipe') clearTileClips();
   setLayerVisible(satLayer, mode !== 'lidar');
   setLayerVisible(lidarLayer, mode !== 'sat');
+  satLayer.setOpacity(1);
+  map.getPane('satPane').style.display = mode === 'lidar' ? 'none' : '';
+  lidarPane.style.display = mode === 'sat' ? 'none' : '';
   if (mode === 'sat') lidarLayer.setOpacity(0);
   if (mode === 'lidar') lidarLayer.setOpacity(1);
   if (mode === 'blend') lidarLayer.setOpacity(blend);
@@ -218,12 +401,18 @@ function paneShift() {
   return pos || L.point(0, 0);
 }
 
+function setClip(node, value) {
+  node.style.webkitClipPath = value;
+  node.style.clipPath = value;
+}
+
 function clearTileClips() {
   if (!map) return;
   const pane = map.getPane('lidarPane');
   if (!pane) return;
   pane.style.clipPath = '';
-  pane.querySelectorAll('img.leaflet-tile').forEach((img) => { img.style.clipPath = ''; });
+  pane.style.webkitClipPath = '';
+  pane.querySelectorAll('img.leaflet-tile').forEach((img) => { setClip(img, ''); });
 }
 
 function syncSwipe() {
@@ -239,12 +428,13 @@ function syncSwipe() {
   const pane = map.getPane('lidarPane');
   // Leaflet panes have no box of their own, so clip each loaded tile.
   pane.style.clipPath = '';
+  pane.style.webkitClipPath = '';
   pane.querySelectorAll('img.leaflet-tile').forEach((img) => {
     const r = img.getBoundingClientRect();
     const cut = split - r.left;
-    if (cut <= 0) img.style.clipPath = '';
-    else if (cut >= r.width) img.style.clipPath = 'inset(0px 0px 0px 100%)';
-    else img.style.clipPath = 'inset(0px 0px 0px ' + cut + 'px)';
+    if (cut <= 0) setClip(img, '');
+    else if (cut >= r.width) setClip(img, 'inset(0px 0px 0px 100%)');
+    else setClip(img, 'inset(0px 0px 0px ' + cut + 'px)');
   });
   const line = document.querySelector('.swipe-line');
   const handle = $('swipe-handle');

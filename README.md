@@ -34,7 +34,7 @@ Leaflet 1.9.4 is loaded from the pinned unpkg CDN.
 
 - Elevation samples: `https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer/getSamples` with `identify` as fallback.
 - Hillshade and slope tiles: the same 3DEP ImageServer `exportImage`, rendering rules `Hillshade Multidirectional` and `Slope Map`.
-- Satellite: Esri World Imagery.
+- Satellite: Esri World Imagery, with automatic per-tile fallback to USGS The National Map imagery (scaled up above zoom 16), then the alternate Esri host.
 - Labels: Esri World Boundaries and Places.
 - Search: Esri World Geocoding, then OpenStreetMap Nominatim.
 
