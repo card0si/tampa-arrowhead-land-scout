@@ -50,3 +50,41 @@ Use this only on private land with the landowner's written permission. Florida p
 Florida Division of Historical Resources: https://dos.fl.gov/historical/archaeology/
 
 Never target mounds, shell deposits or possible burials. If human remains are encountered, stop activity and notify law enforcement or the district medical examiner immediately. Consider contacting a local archaeological society for guidance. Use the application only while parked.
+
+## Version 2: Harney comparison and simplified field mode
+
+The Home screen uses one touch-friendly panel with Reference Spot, Key Areas, LiDAR Toggle, Find Properties for Sale, and Quick Landowner Message. Search Similar to 711 Harney Rd opens the comparison workspace. The map's Inspect and Drop pin controls remain available. The complete 14-layer controls, original 100-point scout rubric, owner/parcel tools, and full outreach templates remain accessible through Map layers, Saved, and expandable sections. Use only while parked.
+
+### Reference address and location verification
+
+The requested address is **711 Harney Road, Tampa, FL**. A U.S. Census Geocoder Public_AR_Current lookup returned an empty addressMatches array. To avoid inventing a parcel or address coordinate, the initial marker uses the published USGS monitoring station **Hillsborough River at Harney, FL (USGS-02304200)**, approximately 28.0152975, -82.3748151 (source datum NAD83; a suitable approximate corridor anchor, not a surveyed address). The app identifies the reference as unverified. It is not a private parcel or a confirmed dry-land point. Use Reference Spot → Correct reference location to enter your verified latitude and longitude or choose it on the map. The app labels any changed point as user-set, not independently verified.
+Source: https://waterqualitydata.epa.gov/provider/NWIS/USGS-FL/USGS-02304200/
+Geocoder: https://geocoding.geo.census.gov/geocoder/locations/onelineaddress
+
+### Broad comparison zones (not parcel boundaries)
+
+Six approximate geographic zones span five counties. These are watershed/landform analogs to investigate, not verified artifact locations, parcel recommendations, permission to enter, or measured matches in advance:
+
+| County | Area | Reason |
+|---|---|---|
+| Hillsborough | Thonotosassa / Flint Creek | Lake-to-river drainage in the same Hillsborough watershed. |
+| Hillsborough | Lithia / Alafia River | Freshwater tributary network; check mined/altered land. |
+| Pasco | South Zephyrhills / Upper Hillsborough | Same river basin, wetland-to-upland transitions. |
+| Polk | Western Polk / Upper Alafia | Inland headwaters; historic phosphate disturbance can be substantial. |
+| Manatee | Parrish / Inland Manatee River | Inland freshwater drainage and adjacent varied terrain. |
+| Hernando | Ridge Manor / Withlacoochee | River/floodplain complex; check flood hazard and upland contrasts. |
+
+The circles represent approximate search neighborhoods and their center points are not specific parcels. Each card offers a jump and a direct area-keyword property-sale search. The in-app filters preserve county-specific search pages (including Sarasota). No listings are scraped; imported listings can be compared after they are pinned. 
+Sources: https://hillsborough.wateratlas.usf.edu/waterbodies/rivers/36/flint-creek • https://www.floridastateparks.org/learn/geology-hillsborough-river • https://floridadep.gov/sites/default/files/%281%29%20Southwest%20District%20Overview.pdf • https://manatee.wateratlas.usf.edu/watershed/?wshedid=3100202 • https://www.hernandocounty.us/public-safety/emergency-management/flooding/floodplain-information/
+
+### Harney similarity formula
+
+Search Similar samples the reference, six zone centers and up to four previously unmeasured nearby saved listings per run. Compare more listings individually from Saved → property → Compare to Harney. A comparison scan has progress and Cancel controls. Measurements and reference settings are saved in the existing browser-local watchlist database and included in JSON backup; older backups remain compatible. No precomputed fictional scores are used.
+
+All comparison profiles use the same five 3DEP elevation samples (a center and four cardinal points 100 m away). Central differences estimate slope; relative elevation uses the average of the two lowest surrounding samples. NHD layers 0, 6, 9 and 12 are queried within 1 km in each direction to find mapped natural water and bend/confluence/spring geometry. No complete NHD distance is reported when a query fails or reaches the transfer limit. Request timeouts and bounded concurrency protect browser responsiveness. These comparison samples are independent of the existing 13-point scouting analysis, which still calculates the original 100-point potential score.
+
+Similarity uses weighted, linearly decreasing closeness for measured fields: 40% natural water distance (600 m difference tolerance), 30% relative height (6 m tolerance), 20% slope (4 degree tolerance), 10% bend/confluence/spring distance (500 m tolerance). Missing fields are excluded, not assigned zero. A partial similarity is normalized over measured weight and clearly labeled with coverage; insufficient coverage (under 40%) is unknown. Complete matches rank before partial water-plus-terrain matches, then terrain-only comparisons. A zone score only describes its sampled center; it cannot characterize its entire circle or any parcel. The score is a landform analogy, not evidence of artifacts.
+
+LiDAR Toggle requests the live USGS 3DEP hillshade. If the dynamic service is unavailable, manually choose shaded relief or USGS Topo under Map layers. Some GIS requests may return incomplete or unavailable data. No workarounds bypass service access controls; the app does not silently substitute simulated data.
+
+The CSV watchlist export includes the current Harney similarity percentage, measured weight and whether natural-water distance was comparable. JSON retains the underlying comparison profiles; CSV is a summary, not a complete backup.

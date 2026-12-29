@@ -33,8 +33,21 @@ const LEGAL="Use this only on private land with the landowner's written permissi
 const CRITERIA=[['Waterway proximity',25],['Dry elevated terrace or ridge',25],['Confluence, bend or spring',20],['Undisturbed wooded/pasture ground',20],['Acreage',10]];
 const HEADERS=['name','listing_url','address','lat','lon','price','acreage','county','parcel_id','notes'];
 const STATE_KEY='tampa-arrowhead-land-scout:v1';
-let state={version:1,properties:[],prefs:{layers:{},blend:'multiply'},outreachDefaults:{visitor:'Andrew'}};
-let selectedId=null, currentPage='watchlist', mode='', inspection=null, inspectSeq=0, propEdit=null, csvRows=[], csvBusy=false, csvCancel=false, toastTimer;
+const REFERENCE_ADDRESS='711 Harney Road, Tampa, FL';
+const HARNEY_SOURCE='https://waterqualitydata.epa.gov/provider/NWIS/USGS-FL/USGS-02304200/';
+const HARNEY_DEFAULT={lat:28.0152975,lon:-82.3748151,source:'proxy',profile:null};
+// Broad locality centers, not parcel coordinates or cultural-site locations.
+const ZONES=[
+ {id:'thonotosassa',name:'Thonotosassa / Flint Creek',county:'Hillsborough',lat:28.075,lon:-82.28,radius:5500,search:'Thonotosassa',reason:'Lake-to-river drainage in the same Hillsborough River watershed; compare nearby upland and lowland relief.',source:'https://hillsborough.wateratlas.usf.edu/waterbodies/rivers/36/flint-creek'},
+ {id:'lithia',name:'Lithia / Alafia River',county:'Hillsborough',lat:27.85,lon:-82.18,radius:6500,search:'Lithia',reason:'The Alafia has stream tributaries and contrasting floodplain/upland terrain. Check historic phosphate-mining disturbance.',source:'https://floridadep.gov/sites/default/files/%281%29%20Southwest%20District%20Overview.pdf'},
+ {id:'zephyrhills',name:'South Zephyrhills / Upper Hillsborough',county:'Pasco',lat:28.19,lon:-82.17,radius:6500,search:'Zephyrhills',reason:'Upstream segment of the same river basin, with wetlands and adjoining higher terrain. Verify local land use and ownership.',source:'https://www.floridastateparks.org/learn/geology-hillsborough-river'},
+ {id:'mulberry',name:'Western Polk / Upper Alafia',county:'Polk',lat:27.86,lon:-82.04,radius:7200,search:'Mulberry',reason:'The Alafia headwaters and tributaries are an inland freshwater comparison; historical mining can substantially alter slopes.',source:'https://floridadep.gov/sites/default/files/%281%29%20Southwest%20District%20Overview.pdf'},
+ {id:'parrish',name:'Parrish / Inland Manatee River',county:'Manatee',lat:27.55,lon:-82.34,radius:7000,search:'Parrish',reason:'Inland Manatee River watershed with a network of streams, low ground and adjoining uplands; check local elevation and flooding.',source:'https://manatee.wateratlas.usf.edu/watershed/?wshedid=3100202'},
+ {id:'ridge-manor',name:'Ridge Manor / Withlacoochee',county:'Hernando',lat:28.51,lon:-82.20,radius:6500,search:'Ridge Manor',reason:'A freshwater river and floodplain complex in eastern Hernando; river-adjacent low ground contrasts with surrounding uplands.',source:'https://www.hernandocounty.us/public-safety/emergency-management/flooding/floodplain-information/'}
+];
+let state={version:1,properties:[],prefs:{layers:{},blend:'multiply'},outreachDefaults:{visitor:'Andrew'},reference:{...HARNEY_DEFAULT},comparisonProfiles:{}};
+
+let selectedId=null, currentPage='home', mode='', inspection=null, inspectSeq=0, propEdit=null, csvRows=[], csvBusy=false, csvCancel=false, toastTimer;
 function toast(message){$('toast').textContent=message;$('toast').style.display='block';clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').style.display='none',4500)}
 function legalBox(n){n.textContent='';append(n,el('p',LEGAL),link('Florida Division of Historical Resources', 'https://dos.fl.gov/historical/archaeology/'),el('p','If human remains are encountered, cease activity and immediately contact law enforcement or the district medical examiner.'))}
 async function copy(text){try{await navigator.clipboard.writeText(text)}catch{const t=el('textarea');t.value=text;document.body.append(t);t.select();const ok=document.execCommand('copy');t.remove();if(!ok){toast('Copy unavailable. Select the text manually.');return}}toast('Copied to clipboard.')}
@@ -46,7 +59,7 @@ function field(label,control){return append(el('label'),el('span',label),control
 function input(value='',type='text'){const i=el('input');i.type=type;i.value=value??'';return i}
 function select(values,value){const s=el('select');options(s,values);s.value=value??values[0];return s}
 function area(value='',rows=3){const t=el('textarea');t.rows=rows;t.value=value;return t}
-function setPage(page){currentPage=page;document.querySelectorAll('[data-page]').forEach(n=>n.classList.toggle('hidden',n.dataset.page!==page));document.querySelectorAll('[data-tab]').forEach(b=>b.classList.toggle('active',b.dataset.tab===page));$('panel-title').textContent={watchlist:'Watchlist',layers:'Map layers',find:'Find land',guide:'Field guide',inspect:'Terrain inspection',detail:'Property details'}[page];$('panel-body').scrollTop=0;if(document.body.classList.contains('panel-collapsed'))togglePanel(false);if(page==='watchlist')renderList();if(page==='detail')renderDetail();if(page==='inspect')renderInspect()}
+function setPage(page){if(page==='home'&&mode)setMode(mode);currentPage=page;document.querySelectorAll('[data-page]').forEach(n=>n.classList.toggle('hidden',n.dataset.page!==page));document.querySelectorAll('[data-tab]').forEach(b=>b.classList.toggle('active',b.dataset.tab===page));$('panel-title').textContent={home:'Field Scout',reference:'Reference Spot',areas:'Key Areas',message:'Landowner Message',watchlist:'Watchlist',layers:'Map layers',find:'Properties for sale',guide:'Field guide',inspect:'Terrain inspection',detail:'Property details'}[page];$('panel-body').scrollTop=0;if(document.body.classList.contains('panel-collapsed'))togglePanel(false);if(page==='watchlist')renderList();if(page==='detail')renderDetail();if(page==='inspect')renderInspect();if(page==='home')updateHome();if(page==='areas')renderAreas();if(page==='reference')renderReference();if(page==='message')renderQuickMessage();if(page==='layers')renderLayers()}
 function togglePanel(force){const closed=force===undefined?!document.body.classList.contains('panel-collapsed'):force;document.body.classList.toggle('panel-collapsed',closed);$('panel-toggle').textContent=closed?'+':'−';$('panel-toggle').setAttribute('aria-expanded',String(!closed));setTimeout(()=>map?.invalidateSize(),80)}
 // ---- Versioned storage and validated property shape ------------------------
 function blankProperty(raw={}){
@@ -70,7 +83,7 @@ function blankProperty(raw={}){
  if(finite(raw.createdAt))p.createdAt=raw.createdAt;
  updateAcreage(p);return p
 }
-function readState(){try{const raw=localStorage.getItem(STATE_KEY);if(!raw)return;const s=JSON.parse(raw);if(s.version!==1||!Array.isArray(s.properties))throw Error('Unsupported data format');const ids=new Set();state.properties=s.properties.filter(x=>x&&typeof x==='object').map(blankProperty).map(p=>{if(ids.has(p.id))p.id=uid();ids.add(p.id);return p});if(s.prefs&&typeof s.prefs==='object'){state.prefs.layers=s.prefs.layers&&typeof s.prefs.layers==='object'?s.prefs.layers:{};state.prefs.blend=['multiply','soft-light','normal'].includes(s.prefs.blend)?s.prefs.blend:'multiply'}if(typeof s.outreachDefaults?.visitor==='string')state.outreachDefaults.visitor=s.outreachDefaults.visitor}catch(e){toast('Saved data could not be read. Starting with an empty watchlist; import a JSON backup.');console.warn('Storage read failed',e)}}
+function readState(){try{const raw=localStorage.getItem(STATE_KEY);if(!raw)return;const s=JSON.parse(raw);if(s.version!==1||!Array.isArray(s.properties))throw Error('Unsupported data format');const ids=new Set();state.properties=s.properties.filter(x=>x&&typeof x==='object').map(blankProperty).map(p=>{if(ids.has(p.id))p.id=uid();ids.add(p.id);return p});if(s.prefs&&typeof s.prefs==='object'){state.prefs.layers=s.prefs.layers&&typeof s.prefs.layers==='object'?s.prefs.layers:{};state.prefs.blend=['multiply','soft-light','normal'].includes(s.prefs.blend)?s.prefs.blend:'multiply'}if(typeof s.outreachDefaults?.visitor==='string')state.outreachDefaults.visitor=s.outreachDefaults.visitor;restoreComparisonState(s)}catch(e){toast('Saved data could not be read. Starting with an empty watchlist; import a JSON backup.');console.warn('Storage read failed',e)}}
 function persist(){try{localStorage.setItem(STATE_KEY,JSON.stringify(state));return true}catch(e){toast('Storage failed. Export JSON now to preserve changes.');return false}}
 function findProperty(id){return state.properties.find(p=>p.id===id)}
 function score(p){const values=p.scores.map(s=>s.manual??s.auto);return {total:values.reduce((a,b)=>a+(b??0),0),known:values.filter(v=>v!==null).length}}
@@ -111,7 +124,7 @@ function initMap(){
  {id:'topo',name:'USGS Topo',group:'Topographic',on:false,opacity:1,z:230,native:16,att:atts.usgs,template:BASE+'USGSTopo/MapServer/tile/{z}/{y}/{x}'},
  {id:'opentopo',name:'OpenTopoMap',group:'Topographic',on:false,opacity:1,z:235,native:17,att:atts.otm,template:'https://a.tile.opentopomap.org/{z}/{x}/{y}.png'},
  {id:'osm',name:'OpenStreetMap',group:'Topographic',on:false,opacity:1,z:240,native:19,att:atts.osm,template:'https://tile.openstreetmap.org/{z}/{x}/{y}.png'},
- {id:'hill',name:'Multidirectional hillshade',group:'3DEP · LiDAR-derived terrain',on:true,opacity:.62,z:300,native:18,att:atts.dem,raster:'Hillshade Multidirectional'},
+ {id:'hill',name:'Multidirectional hillshade',group:'3DEP · LiDAR-derived terrain',on:false,opacity:.62,z:300,native:18,att:atts.dem,raster:'Hillshade Multidirectional'},
  {id:'slope',name:'Slope map',group:'3DEP · LiDAR-derived terrain',on:false,opacity:.65,z:310,native:18,att:atts.dem,raster:'Slope Map'},
  {id:'elevation',name:'Elevation tinted',group:'3DEP · LiDAR-derived terrain',on:false,opacity:.60,z:320,native:18,att:atts.dem,raster:'Hillshade Elevation Tinted'},
  {id:'aspect',name:'Aspect map',group:'3DEP · LiDAR-derived terrain',on:false,opacity:.55,z:330,native:18,att:atts.dem,raster:'Aspect Map'},
@@ -139,20 +152,20 @@ function initMap(){
  map.on('moveend',scheduleWater);
  map.on('zoomend',updateMapHint);
  window.addEventListener('resize',()=>map.invalidateSize());
- renderLayers();renderPins();scheduleWater();
+ renderLayers();renderPins();renderScoutZones();scheduleWater();updateHome();
 }
 function setBlend(){if(map?.getPane('pane-hill'))map.getPane('pane-hill').style.mixBlendMode=state.prefs.blend}
 function setOpacity(d,opacity){const l=layerObjects[d.id];if(d.vector){const pane=map?.getPane('pane-'+d.id);if(pane)pane.style.opacity=opacity}else l?.setOpacity(opacity)}
-function renderLayers(){const n=$('layers');n.replaceChildren();let last='';for(const d of layerDefs){if(d.group!==last){n.append(el('h3',d.group));last=d.group}const pref=layerPref(d),row=el('div','','layer-row'),check=input('','checkbox');check.checked=pref.on;const title=el('label','','check');append(title,check,el('span',d.name));const range=input('','range');range.min=0;range.max=100;range.step=1;range.value=Math.round(pref.opacity*100);range.setAttribute('aria-label',d.name+' opacity');const value=el('span',range.value+'%');append(row,title,append(el('div','','opacity-row'),el('span','Opacity'),range,value));check.addEventListener('change',()=>{const p=layerPref(d);p.on=check.checked;saveLayer(d,p);if(check.checked){map.addLayer(layerObjects[d.id]);if(d.vector)scheduleWater()}else{map.removeLayer(layerObjects[d.id]);clearMessage(d.id);if(d.vector)waterController?.abort()}updateMapHint()});range.addEventListener('input',()=>{let p=layerPref(d);p.opacity=Number(range.value)/100;setOpacity(d,p.opacity);value.textContent=range.value+'%';saveLayer(d,p)});n.append(row)}}
+function renderLayers(){const n=$('layers');n.replaceChildren();let last='';for(const d of layerDefs){if(d.group!==last){n.append(el('h3',d.group));last=d.group}const pref=layerPref(d),row=el('div','','layer-row'),check=input('','checkbox');check.checked=pref.on;const title=el('label','','check');append(title,check,el('span',d.name));const range=input('','range');range.min=0;range.max=100;range.step=1;range.value=Math.round(pref.opacity*100);range.setAttribute('aria-label',d.name+' opacity');const value=el('span',range.value+'%');append(row,title,append(el('div','','opacity-row'),el('span','Opacity'),range,value));check.addEventListener('change',()=>{const p=layerPref(d);p.on=check.checked;saveLayer(d,p);if(check.checked){map.addLayer(layerObjects[d.id]);if(d.vector)scheduleWater()}else{map.removeLayer(layerObjects[d.id]);clearMessage(d.id);if(d.vector)waterController?.abort()}updateMapHint();updateHome()});range.addEventListener('input',()=>{let p=layerPref(d);p.opacity=Number(range.value)/100;setOpacity(d,p.opacity);value.textContent=range.value+'%';saveLayer(d,p)});n.append(row)}}
 function ftype(f){return Number(f.properties?.FTYPE??f.properties?.ftype??0)}
 function waterStyle(f){const isArea=f.geometry?.type?.includes('Polygon');return isArea?{color:'#44bfff',weight:1.4,fillColor:'#147bb8',fillOpacity:.35,opacity:.8}:{color:ftype(f)===336?'#c0a77c':'#54e8f7',weight:ftype(f)===336?1.5:2.3,opacity:.9,dashArray:ftype(f)===336?'4 6':null}}
 function envelope(bounds){return [bounds.west,bounds.south,bounds.east,bounds.north].map(v=>Number(v).toFixed(5)).join(',')}
-async function queryWater(id,bounds,signal){const url=NHD+'/'+id+'/query?'+qs({geometry:envelope(bounds),geometryType:'esriGeometryEnvelope',inSR:4326,spatialRel:'esriSpatialRelIntersects',where:id===0?'FTYPE=458':'1=1',outFields:'GNIS_NAME,FTYPE,FCODE',returnGeometry:true,outSR:4326,resultRecordCount:1000,f:'geojson'});const data=await getJSON(url,{signal});if(!Array.isArray(data.features))throw Error('Invalid NHD response');return {features:data.features.filter(f=>f?.geometry&&(id!==0||ftype(f)===458)).map(f=>({...f,_layer:id})),truncated:!!(data.exceededTransferLimit||data.properties?.exceededTransferLimit||data.features.length>=1000)}}
+async function queryWater(id,bounds,signal,requestOptions={}){const url=NHD+'/'+id+'/query?'+qs({geometry:envelope(bounds),geometryType:'esriGeometryEnvelope',inSR:4326,spatialRel:'esriSpatialRelIntersects',where:id===0?'FTYPE=458':'1=1',outFields:'GNIS_NAME,FTYPE,FCODE',returnGeometry:true,outSR:4326,resultRecordCount:1000,f:'geojson'});const data=await getJSON(url,{signal,...requestOptions});if(!Array.isArray(data.features))throw Error('Invalid NHD response');return {features:data.features.filter(f=>f?.geometry&&(id!==0||ftype(f)===458)).map(f=>({...f,_layer:id})),truncated:!!(data.exceededTransferLimit||data.properties?.exceededTransferLimit||data.features.length>=1000)}}
 function scheduleWater(){clearTimeout(waterTimer);waterController?.abort();if(!map||!map.hasLayer(waterVector))return;waterTimer=setTimeout(loadWater,400)}
 async function loadWater(){const gen=++waterGeneration;waterController=new AbortController();const signal=waterController.signal;let b=map.getBounds(),bounds={west:clamp(b.getWest(),-180,180),south:clamp(b.getSouth(),-85,85),east:clamp(b.getEast(),-180,180),north:clamp(b.getNorth(),-85,85)};const ids=map.getZoom()>=11?[0,6,9,12]:[4];const results=await Promise.allSettled(ids.map(id=>queryWater(id,bounds,signal)));if(signal.aborted||gen!==waterGeneration)return;const ok=results.filter(r=>r.status==='fulfilled').map(r=>r.value);waterVector.clearLayers();for(const q of ok)waterVector.addData(q.features);if(ok.length<ids.length)statusMessage('nhd','Some NHD waterways unavailable. Zoom in or retry.',scheduleWater);else clearMessage('nhd');if(ok.some(x=>x.truncated))statusMessage('nhd-limit','NHD result limit reached. Zoom in for complete local detail.');else clearMessage('nhd-limit');updateMapHint()}
-function updateMapHint(){if(!map)return;let t=mode==='inspect'?'Tap a point to sample elevation and nearby water.':mode==='pin'?'Tap the map to place a property pin.': 'Tap Inspect to sample terrain, or drop a pin to save a property.';if(map.getZoom()<11&&waterVector&&map.hasLayer(waterVector))t+=' Zoom in for creeks and springs.';$('map-hint').textContent=t}
+function updateMapHint(){if(!map)return;let t=mode==='reference'?'Tap a map point to set the reference coordinate.':mode==='inspect'?'Tap a point to sample elevation and nearby water.':mode==='pin'?'Tap the map to place a property pin.': 'Tap Inspect to sample terrain, or drop a pin to save a property.';if(map.getZoom()<11&&waterVector&&map.hasLayer(waterVector))t+=' Zoom in for creeks and springs.';$('map-hint').textContent=t}
 function setMode(next){mode=mode===next?'':next;$('inspect-mode').setAttribute('aria-pressed',String(mode==='inspect'));$('pin-mode').setAttribute('aria-pressed',String(mode==='pin'));if(map)map.getContainer().style.cursor=mode?'crosshair':'';updateMapHint()}
-function onMapClick(e){const {lat,lng}=e.latlng;if(mode==='inspect'){inspectAt(lat,lng)}else if(mode==='pin'){const draft=propEdit?.draft;setMode('');openProperty(propEdit?.id??null,{...draft,lat,lon:lng});}}
+function onMapClick(e){const {lat,lng}=e.latlng;if(mode==='reference'){setMode('');setReference(lat,lng,'user');setPage('reference');toast('Reference updated to your selected coordinate.')}else if(mode==='inspect'){inspectAt(lat,lng)}else if(mode==='pin'){const draft=propEdit?.draft;setMode('');openProperty(propEdit?.id??null,{...draft,lat,lon:lng});}}
 // ---- Terrain engine: DEM and local vector geometry -------------------------
 const terrainKey=(lat,lon)=>lat.toFixed(6)+','+lon.toFixed(6);
 function offset(lat,lon,x,y){return [lat+y/111320,lon+x/(111320*Math.max(.01,Math.cos(lat*Math.PI/180)))]}
@@ -231,14 +244,14 @@ let csvMatchResolve=null;
 function csvChooseMatch(p,matches){return new Promise(resolve=>{csvMatchResolve=resolve;const node=$('csv-progress');node.replaceChildren(el('p','Confirm address match for '+(p.name||p.address)+':'));for(const match of matches)node.append(btn(match.display_name,()=>{csvMatchResolve=null;resolve(match)},'result-row'));node.append(btn('Keep unpinned',()=>{csvMatchResolve=null;resolve(null)}))})}
 function cancelCSV(){if(csvBusy){csvCancel=true;if(csvMatchResolve){const done=csvMatchResolve;csvMatchResolve=null;done(null)}$('csv-progress').textContent='Geocoding canceled. Remaining rows will be retained unpinned.'}else dialogClose('csv-dialog')}
 function exportJSON(){download('tampa-arrowhead-watchlist.json',JSON.stringify(state,null,2),'application/json')}
-function importJSONFile(file){if(!file)return;file.text().then(text=>{let data;try{data=JSON.parse(text);if(data.version!==1||!Array.isArray(data.properties))throw Error('Expected a version 1 watchlist backup.');if(data.properties.some(p=>!p||typeof p!=='object'||Array.isArray(p)))throw Error('Invalid property records.');const next=data.properties.map(blankProperty);if(!confirm('Replace your current watchlist with '+next.length+' properties from this backup? Export your current list first if needed.'))return;const ids=new Set();for(const p of next){if(ids.has(p.id))p.id=uid();ids.add(p.id)}state.properties=next;state.prefs={layers:data.prefs?.layers&&typeof data.prefs.layers==='object'?data.prefs.layers:{},blend:['multiply','soft-light','normal'].includes(data.prefs?.blend)?data.prefs.blend:'multiply'};state.outreachDefaults={visitor:typeof data.outreachDefaults?.visitor==='string'?data.outreachDefaults.visitor:'Andrew'};for(const d of layerDefs){const pref=layerPref(d);if(pref.on&&!map.hasLayer(layerObjects[d.id]))map.addLayer(layerObjects[d.id]);if(!pref.on&&map.hasLayer(layerObjects[d.id]))map.removeLayer(layerObjects[d.id]);setOpacity(d,pref.opacity)}$('blend').value=state.prefs.blend;setBlend();renderLayers();scheduleWater();selectedId=null;changed();setPage('watchlist');toast('Watchlist restored.')}catch(e){toast('Import failed: '+e.message)}})}
-function exportCSV(){const extra=['ownership','status','owner','owner_contact','owner_email','owner_phone','total_known_score','known_criteria',...CRITERIA.flatMap((_,i)=>['criterion_'+(i+1)+'_automatic','criterion_'+(i+1)+'_manual','criterion_'+(i+1)+'_notes'])];const rows=state.properties.map(p=>[...HEADERS.map(k=>p[k]),p.ownership,p.status,p.owner,p.ownerContact,p.ownerEmail,p.ownerPhone,score(p).total,score(p).known,...p.scores.flatMap(s=>[s.auto,s.manual,s.note])]);download('tampa-arrowhead-watchlist.csv',csvText([...HEADERS,...extra],rows),'text/csv;charset=utf-8')}
+function importJSONFile(file){if(!file)return;file.text().then(text=>{let data;try{data=JSON.parse(text);if(data.version!==1||!Array.isArray(data.properties))throw Error('Expected a version 1 watchlist backup.');if(data.properties.some(p=>!p||typeof p!=='object'||Array.isArray(p)))throw Error('Invalid property records.');const next=data.properties.map(blankProperty);if(!confirm('Replace your current watchlist with '+next.length+' properties from this backup? Export your current list first if needed.'))return;const ids=new Set();for(const p of next){if(ids.has(p.id))p.id=uid();ids.add(p.id)}state.properties=next;restoreComparisonState(data);renderScoutZones();updateHome();state.prefs={layers:data.prefs?.layers&&typeof data.prefs.layers==='object'?data.prefs.layers:{},blend:['multiply','soft-light','normal'].includes(data.prefs?.blend)?data.prefs.blend:'multiply'};state.outreachDefaults={visitor:typeof data.outreachDefaults?.visitor==='string'?data.outreachDefaults.visitor:'Andrew'};for(const d of layerDefs){const pref=layerPref(d);if(pref.on&&!map.hasLayer(layerObjects[d.id]))map.addLayer(layerObjects[d.id]);if(!pref.on&&map.hasLayer(layerObjects[d.id]))map.removeLayer(layerObjects[d.id]);setOpacity(d,pref.opacity)}$('blend').value=state.prefs.blend;setBlend();renderLayers();scheduleWater();updateHome();selectedId=null;changed();setPage('watchlist');toast('Watchlist restored.')}catch(e){toast('Import failed: '+e.message)}})}
+function exportCSV(){const extra=['ownership','status','owner','owner_contact','owner_email','owner_phone','total_known_score','known_criteria','harney_similarity_percent','harney_measured_weight','harney_water_compared',...CRITERIA.flatMap((_,i)=>['criterion_'+(i+1)+'_automatic','criterion_'+(i+1)+'_manual','criterion_'+(i+1)+'_notes'])];const rows=state.properties.map(p=>[...HEADERS.map(k=>p[k]),p.ownership,p.status,p.owner,p.ownerContact,p.ownerEmail,p.ownerPhone,score(p).total,score(p).known,similarityFor(p).score,similarityFor(p).coverage,similarityFor(p).waterCompared?'yes':'no',...p.scores.flatMap(s=>[s.auto,s.manual,s.note])]);download('tampa-arrowhead-watchlist.csv',csvText([...HEADERS,...extra],rows),'text/csv;charset=utf-8')}
 // ---- Ranked watchlist, parcel directory, scoring editor --------------------
 function displayName(p){return p.name||p.address||p.listing_url||('Property '+coords(p))}
-function sortedProperties(){const county=$('county-filter').value,status=$('status-filter').value,sort=$('sort').value;const list=state.properties.filter(p=>(!county||p.county===county)&&(!status||p.status===status));const ppa=p=>finite(p.price)&&finite(p.acreage)&&p.acreage>0?p.price/p.acreage:null;const asc=(a,b)=>a===null?(b===null?0:1):b===null?-1:a-b;const tie=(a,b)=>a.createdAt-b.createdAt||a.id.localeCompare(b.id);return list.sort((a,b)=>{if(sort==='price')return asc(a.price,b.price)||tie(a,b);if(sort==='acreage')return asc(a.acreage===null?null:-a.acreage,b.acreage===null?null:-b.acreage)||tie(a,b);if(sort==='ppa')return asc(ppa(a),ppa(b))||tie(a,b);const x=score(a),y=score(b);return (y.total-x.total)||(y.known-x.known)||tie(a,b)})}
+function sortedProperties(){const county=$('county-filter').value,status=$('status-filter').value,sort=$('sort').value;const list=state.properties.filter(p=>(!county||p.county===county)&&(!status||p.status===status));const ppa=p=>finite(p.price)&&finite(p.acreage)&&p.acreage>0?p.price/p.acreage:null;const asc=(a,b)=>a===null?(b===null?0:1):b===null?-1:a-b;const tie=(a,b)=>a.createdAt-b.createdAt||a.id.localeCompare(b.id);return list.sort((a,b)=>{if(sort==='similarity')return compareRank(similarityFor(a),similarityFor(b))||tie(a,b);if(sort==='price')return asc(a.price,b.price)||tie(a,b);if(sort==='acreage')return asc(a.acreage===null?null:-a.acreage,b.acreage===null?null:-b.acreage)||tie(a,b);if(sort==='ppa')return asc(ppa(a),ppa(b))||tie(a,b);const x=score(a),y=score(b);return (y.total-x.total)||(y.known-x.known)||tie(a,b)})}
 function scoreText(p){const s=score(p);return s.known===0?'?':s.total+'/100'}
 function renderList(){const container=$('watchlist');container.replaceChildren();$('count').textContent=state.properties.length;const list=sortedProperties();if(!list.length){const n=el('div','','empty');append(n,el('div','⌖','symbol'),el('h3',state.properties.length?'No matching properties':'Your scouting map is empty'),el('p',state.properties.length?'Change the county or status filters.':'Find rural land listings, drop a map pin, or import a CSV to begin. Nothing is saved until you add it.'),btn(state.properties.length?'Clear filters':'Find land for sale',()=>{if(state.properties.length){$('county-filter').value='';$('status-filter').value='';renderList()}else setPage('find')},'primary'));container.append(n);return}
- for(const p of list){const s=score(p),card=el('button','','property-card');card.type='button';append(card,append(el('div','','card-top'),append(el('div'),el('h3',displayName(p)),el('p',(p.county?p.county+' County · ':'')+coords(p),'card-sub')),el('div',scoreText(p),'score-pill')),append(el('div','','card-meta'),el('span',p.status,'chip'),el('span',p.ownership,'chip'),el('span',s.known+'/5 criteria','chip')),el('p',money(p.price)+' · '+(finite(p.acreage)?p.acreage+' acres':'Unknown acreage')+(finite(p.price)&&p.acreage>0?' · '+money(p.price/p.acreage)+'/ac':''),'card-sub'));card.addEventListener('click',()=>{selectedId=p.id;setPage('detail')});container.append(card)}
+ for(const p of list){const s=score(p),card=el('button','','property-card');card.type='button';append(card,append(el('div','','card-top'),append(el('div'),el('h3',displayName(p)),el('p',(p.county?p.county+' County · ':'')+coords(p),'card-sub')),el('div',scoreText(p),'score-pill')),append(el('div','','card-meta'),el('span',p.status,'chip'),el('span',p.ownership,'chip'),el('span',s.known+'/5 criteria','chip'),el('span',similarityLabel(similarityFor(p)),'chip')),el('p',money(p.price)+' · '+(finite(p.acreage)?p.acreage+' acres':'Unknown acreage')+(finite(p.price)&&p.acreage>0?' · '+money(p.price/p.acreage)+'/ac':''),'card-sub'));card.addEventListener('click',()=>{selectedId=p.id;setPage('detail')});container.append(card)}
 }
 function renderPins(){if(!map||!pinGroup)return;pinGroup.clearLayers();for(const p of state.properties){if(!validCoord(p.lat,p.lon))continue;const s=score(p),color=s.known===0?'#5a6963':s.total>=75?'#2b9151':s.total>=50?'#9e8323':'#975b38';const icon=L.divIcon({className:'pin-icon',html:el('span',s.known?s.total:'?'),iconSize:[36,36],iconAnchor:[18,18]});const marker=L.marker([p.lat,p.lon],{icon,draggable:true,title:displayName(p)});marker.on('add',()=>{marker.getElement().style.backgroundColor=color});const content=el('div');append(content,el('strong',displayName(p)),el('p','Potential: '+scoreText(p)+' · '+s.known+'/5 criteria'),btn('Open property',()=>{selectedId=p.id;setPage('detail')}));marker.bindPopup(content);marker.on('dragend',()=>{const q=marker.getLatLng();p.lat=q.lat;p.lon=q.lng;p.county='';clearTerrain(p);changed();const key=terrainKey(p.lat,p.lon);detectCounty(p.lat,p.lon).then(c=>{if(c&&findProperty(p.id)&&validCoord(p.lat,p.lon)&&terrainKey(p.lat,p.lon)===key){p.county=c;changed()}});toast('Pin moved. Automatic terrain scores cleared.')});marker.addTo(pinGroup)}}
 function directoryRow(county){const d=COUNTIES[county];const row=el('div','','directory-row');append(row,el('strong',county+' County'),append(el('div','','county-links'),link('Property Appraiser',d.pa,'action'),d.gis?link('GIS map',d.gis,'action'):null),d.note?el('p',d.note,'fine'):null);return row}
@@ -252,16 +265,16 @@ async function analyzeProperty(p,force=false){if(!validCoord(p.lat,p.lon)){toast
 function renderDetail(){const root=$('property-detail');root.replaceChildren();const p=findProperty(selectedId);if(!p){setPage('watchlist');return}const title=el('div','','detail-top');append(title,el('h2',displayName(p)),el('div',scoreText(p),'score-pill'));append(root,btn('‹ Back to watchlist',()=>setPage('watchlist')),title,el('p',(p.county?p.county+' County · ':'')+coords(p),'fine'),el('p',money(p.price)+' · '+(finite(p.acreage)?p.acreage+' acres':'Unknown acreage')+' · '+p.ownership,'fine'),p.listing_url?link('Open listing',p.listing_url,'action'):null,p.notes?el('p',p.notes):null);
  const zoom=btn('Zoom to pin',()=>{if(validCoord(p.lat,p.lon))map?.setView([p.lat,p.lon],15);else toast('This property is unpinned.')});zoom.disabled=!validCoord(p.lat,p.lon);append(root,append(el('div','','action-row wrap'),btn('Edit',()=>openProperty(p.id)),zoom,btn('Delete',()=>{if(confirm('Delete this property and its saved notes?')){state.properties=state.properties.filter(x=>x.id!==p.id);selectedId=null;changed();setPage('watchlist')}})));
  const stat=select(STATUS,p.status),own=select(OWNERSHIP,p.ownership);stat.addEventListener('change',()=>{p.status=stat.value;changed()});own.addEventListener('change',()=>{p.ownership=own.value;changed()});append(root,append(el('div','','form-grid'),field('Status',stat),field('Ownership',own)));
- const analyze=btn(analyzing.has(p.id)?'Analyzing terrain…':p.terrain?'Analyze terrain again':'Analyze terrain',()=>analyzeProperty(p,!!p.terrain),'primary');analyze.disabled=analyzing.has(p.id)||!validCoord(p.lat,p.lon);append(root,analyze,terrainDisplay(p.terrain,p.lat,p.lon),scoreEditor(p),countyBlock(p),ownerFields(p),outreachPanel(p))}
+ const analyze=btn(analyzing.has(p.id)?'Analyzing terrain…':p.terrain?'Analyze terrain again':'Analyze terrain',()=>analyzeProperty(p,!!p.terrain),'primary');analyze.disabled=analyzing.has(p.id)||!validCoord(p.lat,p.lon);append(root,append(el('div','','action-row wrap'),analyze,btn('Compare to Harney',()=>compareSingleProperty(p)),btn('Quick message',()=>{selectedId=p.id;quickDraftId=p.id;setPage('message')})),el('div',similarityLabel(similarityFor(p)),'similarity-note'),fold('Terrain measurements',terrainDisplay(p.terrain,p.lat,p.lon)),fold('100-point score and manual overrides',scoreEditor(p)),fold('Parcel / owner lookup',countyBlock(p),ownerFields(p)),fold('Full outreach templates',outreachPanel(p)))}
 // ---- Search launchers -----------------------------------------------------
-function searchParameters(){return {county:$('search-county').value,mode:$('search-mode').value,acres:$('search-acres').value,price:$('search-price').value}}
-function filterDescription(){const p=searchParameters();return [p.county+' County, Florida',p.mode.replace(' OR ',' / '),p.acres?'Minimum acreage: '+p.acres:'Any acreage',p.price?'Maximum price: '+money(Number(p.price)):'Any price'].join(' · ')}
-function renderSearch(){const p=searchParameters(),root=$('search-links');root.replaceChildren();const slug=p.county.toLowerCase();const sites=[
+function searchParameters(){return {county:$('search-county').value,zone:activeSearchZone,mode:$('search-mode').value,acres:$('search-acres').value,price:$('search-price').value}}
+function filterDescription(){const p=searchParameters();return [(p.zone?p.zone.search+' area · ':'')+p.county+' County, Florida',p.mode.replace(' OR ',' / '),p.acres?'Minimum acreage: '+p.acres:'Any acreage',p.price?'Maximum price: '+money(Number(p.price)):'Any price'].join(' · ')}
+function renderSearch(){const p=searchParameters(),root=$('search-links');root.replaceChildren();const slug=p.county.toLowerCase();$('area-search-context').replaceChildren();if(p.zone)append($('area-search-context'),el('p','Area: '+p.zone.name,'similarity-note'),link('Properties for Sale Here',zoneSaleURL(p.zone),'action wide-action'));const sites=[
  ['LandWatch','landwatch.com','https://www.landwatch.com/florida-land-for-sale/'+slug+'-county'],
  ['Land.com','land.com','https://www.land.com/'+p.county+'-County-FL/all-land/'],
  ['Zillow','zillow.com','https://www.zillow.com/'+slug+'-county-fl/land/'],
  ['Redfin','redfin.com',p.county==='Hillsborough'?'https://www.redfin.com/county/436/FL/Hillsborough-County/filter/property-type=land':'']];
- for(const [name,domain,direct] of sites){const keywords='site:'+domain+' "'+p.county+' County" Florida land for sale '+p.mode+(p.acres?' '+p.acres+' acres':'')+(p.price?' under $'+p.price:'');const row=el('div','','directory-row');append(row,el('strong',name),append(el('div','','search-link'),direct?link('County page',direct,'action'):null,link('Keyword search','https://www.google.com/search?q='+encodeURIComponent(keywords),'action')));root.append(row)}root.append(el('p',filterDescription(),'fine'),el('p','Keyword searches are suggestions, not guaranteed exact filters. Apply acreage and price on the listing site.','fine'))}
+ for(const [name,domain,direct] of sites){const keywords='site:'+domain+' '+(p.zone?'"'+p.zone.search+'" ':'')+'"'+p.county+' County" Florida land for sale '+p.mode+(p.acres?' '+p.acres+' acres':'')+(p.price?' under $'+p.price:'');const row=el('div','','directory-row');append(row,el('strong',name),append(el('div','','search-link'),direct?link('County page',direct,'action'):null,link('Keyword search','https://www.google.com/search?q='+encodeURIComponent(keywords),'action')));root.append(row)}root.append(el('p',filterDescription(),'fine'),el('p','Keyword searches are suggestions, not guaranteed exact filters. Apply acreage and price on the listing site.','fine'))}
 // ---- Outreach: editable drafts, explicit user approval, and print ----------
 function outreachDefaults(p){return {visitor:state.outreachDefaults.visitor||'Andrew',owner:p.owner||'Property owner',description:p.address||p.name||coords(p),offer:'50',unit:'per visit',dates:'[proposed dates]',people:'1',contact:'[your contact info]',activity:'walk and surface-hunt',finds:'[agree in advance who keeps finds]',...p.outreach}}
 function outreachText(f){const name=f.owner||'Property owner',description=f.description||'your property',offer=f.offer?'$'+String(f.offer).replace(/^\$/,'')+' '+f.unit:'an agreed payment';const activity=f.activity==='limited digging in agreed spots'?'walk, surface-hunt, and limited digging only in mutually agreed spots':'walk and surface-hunt only (no digging)';const care='I would stay within agreed boundaries, close gates, avoid livestock and crops, pack out trash, and backfill any approved holes and restore the surface. I would stop and notify you and the authorities if I encountered anything that may be a burial or human remains.';const consent='I will not enter without your written permission, and we can agree in advance who keeps any finds.';const core='I’m '+f.visitor+', a hobbyist interested in local history. Would you consider '+offer+' for written permission for '+f.people+' person(s) to '+activity+' at '+description+' on '+f.dates+'? '+care+' '+consent;const subject='Written permission request: '+description;return {subject,sms:'Hi '+name+', '+core+' Thank you! '+f.visitor+' '+f.contact,email:'Hi '+name+',\n\n'+core+'\n\nPlease let me know if you would be open to discussing this. Thank you for your time.\n\n'+f.visitor+'\n'+f.contact,letter:'Dear '+name+',\n\n'+core+'\n\nThank you for considering my request.\n\n'+f.visitor+'\n'+f.contact}}
@@ -301,11 +314,179 @@ function init(){
  $('form-pin').addEventListener('click',()=>{if(map)chooseMapPin(true);else toast('Map unavailable. Enter coordinates manually.')});$('geocode').addEventListener('click',chooseGeocode);form.elements.listing_url.addEventListener('change',parseURLIntoForm);form.addEventListener('submit',submitProperty);
  $('sort').addEventListener('change',renderList);$('county-filter').addEventListener('change',renderList);$('status-filter').addEventListener('change',renderList);
  $('blend').addEventListener('change',()=>{state.prefs.blend=$('blend').value;setBlend();persist()});
- for(const id of ['search-county','search-mode','search-acres','search-price'])$(id).addEventListener('input',renderSearch);$('copy-filters').addEventListener('click',()=>copy(filterDescription()));renderSearch();
+ for(const id of ['search-county','search-mode','search-acres','search-price'])$(id).addEventListener('input',()=>{if(id==='search-county'&&activeSearchZone?.county!==$('search-county').value)activeSearchZone=null;renderSearch()});$('copy-filters').addEventListener('click',()=>copy(filterDescription()));renderSearch();
  $('import-csv').addEventListener('click',()=>{if(!csvBusy){csvRows=[];$('csv-file').value='';$('csv-progress').textContent='';renderCSVPreview()}dialogOpen('csv-dialog')});$('csv-template').addEventListener('click',()=>download('tampa-arrowhead-import-template.csv',csvText(HEADERS,[]),'text/csv;charset=utf-8'));
  $('csv-file').addEventListener('change',async()=>{try{const f=$('csv-file').files[0];if(!f)return;csvRows=prepareCSV(await f.text());renderCSVPreview()}catch(e){csvRows=[];renderCSVPreview();$('csv-progress').textContent='CSV error: '+e.message}});
  $('csv-save').addEventListener('click',importCSV);$('csv-cancel').addEventListener('click',cancelCSV);
  $('export-json').addEventListener('click',exportJSON);$('export-csv').addEventListener('click',exportCSV);$('import-json').addEventListener('click',()=>{$('json-file').value='';$('json-file').click()});$('json-file').addEventListener('change',()=>importJSONFile($('json-file').files[0]));
- initMap();renderList();
+ initMap();renderList();initV2();setPage('home');
 }
+// ---- V2: field mode, provisional Harney benchmark and measured comparisons ---
+let scoutGroup=null,activeSearchZone=null,selectedZoneId=null,comparisonController=null,comparisonProgress='',quickDraftId=null;
+const PROFILE_FIELDS=['elevation','relative','slope','waterDistance','featureDistance'];
+const MATCH_DIMENSIONS=[
+ ['waterDistance','Mapped natural-water distance',40,600],
+ ['relative','Height above nearby low ground',30,6],
+ ['slope','Local slope',20,4],
+ ['featureDistance','Mapped bend / confluence distance',10,500]
+];
+function cleanProfile(raw,key){
+ if(!raw||raw.key!==key)return null;
+ const out={key,waterComplete:raw.waterComplete===true,samples:finite(raw.samples)?clamp(Math.floor(raw.samples),0,5):0};
+ for(const k of PROFILE_FIELDS)out[k]=finite(raw[k])?raw[k]:null;
+ if(!out.waterComplete){out.waterDistance=null;out.featureDistance=null}
+ return out;
+}
+function restoreComparisonState(raw){
+ comparisonController?.abort();
+ const r=raw.reference;
+ state.reference=validCoord(r?.lat,r?.lon)&&r.source==='user'?{lat:r.lat,lon:r.lon,source:'user'}:{...HARNEY_DEFAULT};
+ state.reference.profile=null;
+ state.comparisonProfiles={};
+ const entries=Object.entries(raw.comparisonProfiles&&typeof raw.comparisonProfiles==='object'?raw.comparisonProfiles:{}).slice(-60);
+ for(const [key,v] of entries){if(!/^-?\d+\.\d{6},-?\d+\.\d{6}$/.test(key))continue;const cleaned=cleanProfile(v,key);if(cleaned)state.comparisonProfiles[key]=cleaned}
+ const key=terrainKey(state.reference.lat,state.reference.lon),profile=cleanProfile(r?.profile,key);
+ if(profile)state.comparisonProfiles[key]=profile;
+}
+function profileAt(lat,lon){return validCoord(lat,lon)?state.comparisonProfiles[terrainKey(lat,lon)]||null:null}
+function referenceProfile(){return profileAt(state.reference.lat,state.reference.lon)}
+function saveComparisonProfile(p){const key=p.key;delete state.comparisonProfiles[key];state.comparisonProfiles[key]=p;const keys=Object.keys(state.comparisonProfiles);for(const k of keys.slice(0,Math.max(0,keys.length-60)))delete state.comparisonProfiles[k];if(key===terrainKey(state.reference.lat,state.reference.lon))state.reference.profile=p;persist()}
+function comparisonValue(reference,candidate){
+ if(!reference||!candidate)return {score:null,coverage:0,complete:false,waterCompared:false,dimensions:[]};
+ let weighted=0,coverage=0,waterCompared=false;const dimensions=[];
+ for(const [key,label,weight,tolerance] of MATCH_DIMENSIONS){
+  const a=reference[key],b=candidate[key];const comparable=finite(a)&&finite(b)&&(!(key==='waterDistance'||key==='featureDistance')||(reference.waterComplete&&candidate.waterComplete));
+  if(comparable){const similarity=clamp(1-Math.abs(a-b)/tolerance,0,1);weighted+=similarity*weight;coverage+=weight;if(key==='waterDistance')waterCompared=true;dimensions.push({label,weight,reference:a,candidate:b,similarity:Math.round(similarity*100)})}
+ }
+ return {score:coverage>=40?Math.round(weighted/coverage*100):null,coverage,complete:coverage===100,waterCompared,dimensions};
+}
+function similarityFor(p){return comparisonValue(referenceProfile(),profileAt(p.lat,p.lon))}
+function similarityLabel(v){if(v.score===null)return v.coverage?'Harney: insufficient data · '+v.coverage+'% weight':'Harney: not measured';if(v.complete)return 'Harney match '+v.score+'%';return 'Harney partial '+v.score+'% · '+v.coverage+'% measured'+(!v.waterCompared?' · water unknown':'')}
+function compareRank(a,b){const rank=v=>v.score===null?0:v.complete?3:v.waterCompared?2:1;return rank(b)-rank(a)||((b.score??-1)-(a.score??-1))||b.coverage-a.coverage}
+function fold(title,...children){const d=el('details','','fold');append(d,el('summary',title),...children);return d}
+function refText(){return state.reference.source==='user'?'User-set coordinate • not independently address-verified':'Address unverified • official USGS river-corridor anchor'}
+function updateHome(){if(!$('home-ref-status'))return;$('home-ref-status').textContent=refText();const terrain=layerDefs.filter(d=>d.group==='3DEP · LiDAR-derived terrain');const on=terrain.some(d=>layerPref(d).on);$('lidar-toggle').setAttribute('aria-pressed',String(on));$('lidar-state').textContent=on?'Terrain on · tap to turn off':'Terrain off · tap to turn on'}
+function toggleLidar(){if(!map){toast('Map unavailable. Reload to use LiDAR.');return}const terrain=layerDefs.filter(d=>d.group==='3DEP · LiDAR-derived terrain');const active=terrain.some(d=>layerPref(d).on);for(const d of terrain){const p=layerPref(d);p.on=!active&&d.id==='hill';saveLayer(d,p);const l=layerObjects[d.id];if(p.on&&!map.hasLayer(l))map.addLayer(l);if(!p.on&&map.hasLayer(l)){map.removeLayer(l);clearMessage(d.id)}}updateHome();toast(active?'Terrain layers off.':'3DEP hillshade requested. If unavailable, try shaded relief in Map layers.')}
+function setReference(lat,lon,source){if(!validCoord(lat,lon))return;comparisonController?.abort();state.reference={lat,lon,source,profile:profileAt(lat,lon)};persist();renderScoutZones();renderList();updateHome()}
+function jumpReference(){if(mode)setMode(mode);map?.setView([state.reference.lat,state.reference.lon],14);setPage('reference')}
+function renderScoutZones(){
+ if(!map)return;if(scoutGroup)scoutGroup.remove();scoutGroup=L.layerGroup().addTo(map);
+ const r=state.reference;
+ const ref=L.marker([r.lat,r.lon],{icon:L.divIcon({className:'reference-map-icon',html:el('span','◎'),iconSize:[44,44],iconAnchor:[22,22]}),zIndexOffset:650,title:REFERENCE_ADDRESS+' · '+refText()});
+ ref.bindTooltip('711 Harney Road · '+(r.source==='user'?'user-set':'approximate corridor anchor'));ref.on('click',jumpReference);ref.addTo(scoutGroup);
+ ZONES.forEach((z,i)=>{
+  const circle=L.circle([z.lat,z.lon],{radius:z.radius,color:'#b4da8e',weight:1.5,fillColor:'#b4da8e',fillOpacity:.09,dashArray:'5 9',bubblingMouseEvents:false,interactive:true});circle.on('click',()=>selectArea(z,false));circle.addTo(scoutGroup);
+  const marker=L.marker([z.lat,z.lon],{icon:L.divIcon({className:'zone-map-icon',html:el('span',String(i+1)),iconSize:[42,42],iconAnchor:[21,21]}),title:z.name,zIndexOffset:500});
+  marker.bindTooltip(z.name,{direction:'top'});marker.on('click',()=>selectArea(z,false));marker.addTo(scoutGroup)
+ });
+}
+function selectArea(z,jump=true){selectedZoneId=z.id;if(mode)setMode(mode);if(jump)map?.setView([z.lat,z.lon],12);setPage('areas');requestAnimationFrame(()=>document.getElementById('zone-'+z.id)?.scrollIntoView({block:'nearest'}))}
+function zoneSaleURL(z){return 'https://www.google.com/search?q='+encodeURIComponent(z.search+' '+z.county+' County Florida vacant acreage land for sale') }
+function openAreaSearch(z){activeSearchZone=z;$('search-county').value=z.county;renderSearch();setPage('find')}
+function profileSummary(p){
+ if(!p)return el('p','Not measured yet. Run Search Similar or measure this reference.','fine');
+ const g=el('div','','metric-grid');const row=(label,v)=>append(el('div','','metric'),el('span',label),el('strong',v));
+ append(g,row('Elevation',finite(p.elevation)?fmt(p.elevation)+' m':'Unknown'),row('Local slope',finite(p.slope)?fmt(p.slope)+'°':'Unknown'),row('Height vs. nearby low ground',finite(p.relative)?fmt(p.relative)+' m':'Unknown'),row('Nearest mapped natural water',finite(p.waterDistance)&&p.waterComplete?fmt(p.waterDistance,0)+' m':'Unknown'));
+ return g;
+}
+function renderReference(){
+ const root=$('reference-content');root.replaceChildren();
+ append(root,el('h3',REFERENCE_ADDRESS),el('p',refText(),'similarity-note'),el('p',state.reference.source==='proxy'?'The U.S. Census address geocoder returned no exact match. The pinned location is the official USGS “Hillsborough River at Harney” monitoring-location coordinate, not a verified house, parcel or dry-land spot.':'The coordinate is the benchmark you chose. Confirm it against the official parcel/address record before relying on property-specific conclusions.','fine'),el('p',coords(state.reference),'fine'),
+ append(el('div','','action-row wrap'),btn('Jump to reference',()=>map?.setView([state.reference.lat,state.reference.lon],14)),btn('Search Similar to 711 Harney Rd',runSimilarSearch,'primary')),profileSummary(referenceProfile()),el('p','The comparison estimates terrain around the selected point. It cannot locate artifacts, establish permission, or describe a parcel boundary.','fine'));
+ const box=el('div','','form-grid');const c=input(coords(state.reference));c.placeholder='Latitude, longitude';const coordField=field('Use your confirmed coordinates',c);coordField.classList.add('wide');append(box,coordField,btn('Set coordinates',()=>{const v=parseCoords(c.value);if(!v){toast('Enter valid latitude, longitude.');return}if(v.lat<26||v.lat>30||v.lon< -84||v.lon> -80){toast('Choose a reference within the central Florida region.');return}setReference(v.lat,v.lon,'user');renderReference();map?.setView([v.lat,v.lon],14)}),btn('Choose on map',()=>{if(!map){toast('Map unavailable.');return}if(mode!=='reference')setMode('reference');map.setView([state.reference.lat,state.reference.lon],14);if(innerWidth<761)togglePanel(true);toast('Tap your confirmed location on the map.')}));append(root,fold('Correct reference location',box,btn('Reset to USGS Harney corridor anchor',()=>{setReference(HARNEY_DEFAULT.lat,HARNEY_DEFAULT.lon,'proxy');renderReference();map?.setView([state.reference.lat,state.reference.lon],14)}),link('USGS Harney monitoring record',HARNEY_SOURCE,'action'),link('Hillsborough parcel search',COUNTIES.Hillsborough.pa,'action')))
+}
+function renderAreas(){
+ const root=$('areas-content');root.replaceChildren();
+ append(root,el('p','Broad watershed and river-corridor comparisons in five counties. The shaded circles are approximate search neighborhoods, not parcels or sites.','intro'),el('p',refText(),'similarity-note'));
+ const row=el('div','','action-row wrap');append(row,btn(comparisonController?'Comparing…':'Search Similar to 711 Harney Rd',runSimilarSearch,'primary'),comparisonController?btn('Cancel',()=>comparisonController?.abort()):null);root.append(row);if(comparisonProgress)root.append(el('div',comparisonProgress,'progress-note'));
+ append(root,el('p','Measured matches compare relative height, slope, water distance and mapped river geometry. If live data is missing, the app shows partial/unknown results.','fine'));
+ const ordered=ZONES.map((z,i)=>({z,i,v:similarityFor(z)})).sort((a,b)=>compareRank(a.v,b.v)||a.i-b.i);
+ for(const {z,i,v} of ordered){
+  const card=el('article','','zone-card'+(selectedZoneId===z.id?' selected':''));card.id='zone-'+z.id;
+  const scoreText=v.score===null?(v.coverage?'Insufficient':'Not measured'):v.score+'% '+(v.complete?'match':'partial');
+  append(card,append(el('div','','zone-head'),append(el('div'),el('span',z.county+' County · Zone '+(i+1),'fine'),el('h3',z.name)),el('span',scoreText,'zone-score')),
+   el('p',z.reason),v.coverage?el('p',similarityLabel(v),'fine'):null,
+   append(el('div','','zone-actions'),btn('Jump to area',()=>selectArea(z,true)),link('Properties for Sale Here',zoneSaleURL(z),'action primary-zone')),
+   fold('Area search & source',btn('Open listing filters',()=>openAreaSearch(z)),link('Watershed information',z.source,'action'),link('County parcel records',COUNTIES[z.county].pa,'action'),profileSummary(profileAt(z.lat,z.lon))));
+  root.append(card)
+ }
+ const eligible=state.properties.filter(p=>validCoord(p.lat,p.lon));if(eligible.length){const orderedProps=[...eligible].sort((a,b)=>compareRank(similarityFor(a),similarityFor(b)));append(root,el('h3','Saved listings'),el('p','Ranked by measured Harney similarity. Unmeasured listings remain unknown. Open any listing to compare it individually.','fine'));for(const p of orderedProps)append(root,btn(displayName(p)+' · '+similarityLabel(similarityFor(p)),()=>{selectedId=p.id;setPage('detail')},'wide-action result-row'));append(root,btn('Open watchlist sorted by similarity',()=>{$('sort').value='similarity';$('county-filter').value='';$('status-filter').value='';setPage('watchlist')},'wide-action'))}
+ else append(root,el('h3','Saved listings'),el('p','Save a property from a listing or a map pin to compare it against the reference.','fine'),btn('Find properties for sale',()=>{activeSearchZone=null;renderSearch();setPage('find')},'wide-action'))
+}
+async function comparisonElevation(lat,lon,signal){
+ const url=DEM+'/identify?'+qs({geometry:JSON.stringify({x:lon,y:lat,spatialReference:{wkid:4326}}),geometryType:'esriGeometryPoint',returnGeometry:false,returnCatalogItems:false,f:'json'});
+ try{const data=await getJSON(url,{signal,timeout:8500,retries:0});const value=num(data.value);return finite(value)?value:null}catch(e){if(signal?.aborted)throw abortError();return null}
+}
+async function measureProfile(lat,lon,signal){
+ const key=terrainKey(lat,lon),old=profileAt(lat,lon);
+ if(old&&old.samples===5&&old.waterComplete&&finite(old.waterDistance))return old;
+ // Five DEM samples around a 100 m cross keep the wide-area scan manageable.
+ // Same sampler and comparison formula apply to reference, zones and saved listings.
+ const points=[[0,0],[100,0],[-100,0],[0,100],[0,-100]];
+ const a=offset(lat,lon,-1000,-1000),b=offset(lat,lon,1000,1000),bounds={west:a[1],south:a[0],east:b[1],north:b[0]};
+ const [vals,water]=await Promise.all([Promise.all(points.map(([x,y])=>comparisonElevation(...offset(lat,lon,x,y),signal))),Promise.allSettled([0,6,9,12].map(id=>queryWater(id,bounds,signal,{timeout:8500,retries:0})))]);
+ if(signal?.aborted)throw abortError();
+ const [center,E,W,N,S]=vals,neighbors=vals.slice(1).filter(finite).sort((x,y)=>x-y);
+ const relative=finite(center)&&neighbors.length>=3?center-(neighbors[0]+neighbors[1])/2:null;
+ const slope=[E,W,N,S].every(finite)?Math.atan(Math.hypot((E-W)/200,(N-S)/200))*180/Math.PI:null;
+ const good=water.filter(r=>r.status==='fulfilled').map(r=>r.value);
+ const waterComplete=good.length===4&&!good.some(r=>r.truncated);
+ const geometry=localWaterGeometry(good.flatMap(r=>r.features),lat,lon);
+ const profile={key,samples:vals.filter(finite).length,elevation:center,relative,slope,waterComplete,waterDistance:waterComplete?(geometry.best?.d??null):null,featureDistance:waterComplete?(geometry.feature?.d??null):null};
+ saveComparisonProfile(profile);return profile
+}
+function refreshComparisonViews(){if(currentPage==='areas')renderAreas();else if(currentPage==='reference')renderReference();else if(currentPage==='detail')renderDetail();else if(currentPage==='watchlist')renderList();updateHome()}
+async function runSimilarSearch(){
+ if(comparisonController){toast('A comparison is already running.');return}
+ const c=new AbortController();comparisonController=c;
+ comparisonProgress='Starting with the Harney reference. Live GIS services may be slow.';showAreaOverview();
+ try{
+  const ref=await measureProfile(state.reference.lat,state.reference.lon,c.signal);
+  if(!MATCH_DIMENSIONS.some(([k])=>finite(ref[k]))){comparisonProgress='Reference data unavailable. Broad area suggestions remain visible; no similarity scores were inferred. Try again later or correct the reference.';return}
+  const saved=state.properties.filter(p=>validCoord(p.lat,p.lon)&&distance(p.lat,p.lon,state.reference.lat,state.reference.lon)<=150000&&(!p.county||Object.hasOwn(COUNTIES,p.county))).filter(p=>{const q=profileAt(p.lat,p.lon);return !q||q.samples<5||!q.waterComplete}).slice(0,4);
+  const targets=[...ZONES,...saved.map(p=>({...p,name:displayName(p)}))];let n=0;
+  for(const target of targets){
+   if(c.signal.aborted)throw abortError();comparisonProgress='Comparing '+target.name+' · '+(n+1)+' of '+targets.length;refreshComparisonViews();
+   try{await measureProfile(target.lat,target.lon,c.signal)}catch(e){if(c.signal.aborted)throw e}
+   n++;refreshComparisonViews();
+  }
+  comparisonProgress='Comparison finished. Partial or unknown scores reflect unavailable or non-comparable data. Up to four previously unmeasured listings per scan; compare additional listings individually.';
+ }catch(e){comparisonProgress=c.signal.aborted?'Comparison canceled. Completed measurements are retained.':'Live comparison unavailable. Try again when the data services respond.'}
+ finally{if(comparisonController===c)comparisonController=null;refreshComparisonViews()}
+}
+async function compareSingleProperty(p){
+ if(!validCoord(p.lat,p.lon)){toast('Add or correct the property pin first.');return}
+ if(comparisonController){toast('Another comparison is running. Cancel it on Key Areas or wait.');return}
+ const c=new AbortController();comparisonController=c;comparisonProgress='Comparing '+displayName(p)+' to Harney…';toast(comparisonProgress);refreshComparisonViews();
+ try{await measureProfile(state.reference.lat,state.reference.lon,c.signal);await measureProfile(p.lat,p.lon,c.signal);toast(similarityLabel(similarityFor(p)))}
+ catch{toast('Comparison unavailable or canceled.')}finally{if(comparisonController===c)comparisonController=null;refreshComparisonViews()}
+}
+function renderQuickMessage(){
+ const root=$('quick-message-content');root.replaceChildren();
+ let p=findProperty(quickDraftId)||findProperty(selectedId)||null;
+ append(root,el('p','Prepare a permission request. Nothing is sent automatically. Confirm lawful private ownership and boundaries before contacting the owner.','intro'));
+ const chooser=el('select');append(chooser,el('option','General template (no saved property)'));chooser.firstChild.value='';
+ for(const q of state.properties){const o=el('option',displayName(q));o.value=q.id;chooser.append(o)}chooser.value=p?.id||'';
+ chooser.addEventListener('change',()=>{quickDraftId=chooser.value||null;selectedId=quickDraftId;renderQuickMessage()});
+ append(root,field('Saved property',chooser));
+ if(p?.ownership==='Public'){append(root,el('p','Public property: landowner outreach is disabled.','error'));return}
+ const name=input(state.outreachDefaults.visitor||'Andrew'),owner=input(p?.owner||'Property owner'),description=input(p?.address||p?.name||'[property address]'),offer=input('50','number');
+ offer.min=0;const draft=area('',7);draft.classList.add('message-preview');
+ function refresh(){const dollars=offer.value.trim();const pay=dollars?'I’d be happy to offer $'+dollars+' for the visit. ':'';draft.value='Hi '+(owner.value.trim()||'there')+', I’m '+(name.value.trim()||'Andrew')+'. I’m a local history hobbyist and wanted to ask if you would consider giving me written permission to walk and surface-search '+(description.value.trim()||'your property')+'. '+pay+'I won’t enter without your permission, won’t dig, will follow your boundaries, close gates, and leave everything as I found it. We can agree beforehand on any finds. Thank you for considering it.'}
+ for(const c of [name,owner,description,offer])c.addEventListener('input',refresh);refresh();
+ append(root,append(el('div','','form-grid'),field('Your name',name),field('Owner name',owner),field('Property',description),field('Offer ($/visit, optional)',offer)),field('Editable message',draft),btn('Copy permission request',()=>{state.outreachDefaults.visitor=name.value||'Andrew';persist();copy(draft.value)},'primary wide-action'));
+ if(p)append(root,btn('Open full property / outreach tools',()=>{selectedId=p.id;setPage('detail')},'wide-action'));
+ append(root,fold('Permission and stewardship',el('p',LEGAL),link('Florida Division of Historical Resources','https://dos.fl.gov/historical/archaeology/','action')));
+}
+function showAreaOverview(){if(mode)setMode(mode);selectedZoneId=null;setPage('areas');if(map)map.fitBounds(L.latLngBounds([[state.reference.lat,state.reference.lon],...ZONES.map(z=>[z.lat,z.lon])]),{padding:[28,28],maxZoom:10})}
+function initV2(){
+ $('reference-spot').addEventListener('click',jumpReference);
+ $('key-areas').addEventListener('click',showAreaOverview);
+ $('search-similar').addEventListener('click',runSimilarSearch);
+ $('lidar-toggle').addEventListener('click',toggleLidar);
+ $('find-properties').addEventListener('click',()=>{activeSearchZone=null;renderSearch();setPage('find')});
+ $('quick-message').addEventListener('click',()=>{quickDraftId=selectedId;setPage('message')});
+ updateHome();
+}
+
 init();

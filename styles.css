@@ -5,3 +5,99 @@
 @media(max-width:370px){.parked{display:none}.map-toolbar button{font-size:11px;padding:6px}.tabs button{padding:7px 5px}.top-actions{gap:3px}}
 @media print{#app,dialog,#toast{display:none!important}.print-sheet{display:block!important}}
 @media screen{.print-sheet{display:none}}
+
+/* v2 field-mode layout: one primary sheet, oversized controls, secondary details collapsed. */
+:root{--header:64px}
+#panel{width:440px;min-width:370px;max-width:46%;flex:0 0 440px}
+.panel-head{align-items:center}
+.panel-head h2{font-size:25px}
+.compact-tabs{padding:0 14px 9px;display:grid;grid-template-columns:1fr 1fr}
+.compact-tabs button{font-size:15px;min-height:48px}
+.panel-body{padding:14px 15px 30px}
+.reference-hero{background:linear-gradient(135deg,#263b30,#1b2d25);border:1px solid #4a6a52;border-radius:15px;padding:16px;display:grid;gap:8px;margin-bottom:13px}
+.reference-hero h3{font-size:25px;line-height:1.1;margin:2px 0}
+.ref-badge{color:#b2d994;font-size:12px;font-weight:800;letter-spacing:.08em}
+.reference-hero p{font-size:13px;color:#c1cebf;line-height:1.4;margin:0}
+.wide-action{width:100%;grid-column:1/-1}
+.quick-grid{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+.quick-action{display:grid!important;grid-template-columns:30px 1fr;grid-template-rows:auto auto;gap:3px 10px;align-items:center;text-align:left;justify-content:stretch!important;min-height:86px;padding:13px 12px!important;border-radius:13px;line-height:1.15;font-size:16px;background:#20352a;border:1px solid #3b5949;color:#f0f6e9}
+.quick-action .quick-icon{grid-row:1/3;font-size:26px;line-height:1;color:#b9e18b;align-self:center;text-align:center}
+.quick-action small{font-size:12px;color:#b5c6b6;grid-column:2;font-weight:500}
+.quick-action[aria-pressed=true]{border-color:#c1ed9a;background:#314b32}
+.quick-secondary{display:flex;gap:8px;margin-top:11px}
+.quick-secondary button{flex:1;min-height:48px;font-size:13px}
+.field-note{margin-top:12px}
+.fold{border:1px solid #3a5043;border-radius:11px;padding:8px 10px;margin:10px 0;background:#1c2b24}
+.fold summary{cursor:pointer;min-height:44px;display:list-item;padding:10px 2px;font-size:15px;font-weight:700;color:#dfebd5}
+.fold>*:not(summary){margin-top:8px}
+.zone-card{padding:14px;border:1px solid #3e584b;border-radius:14px;background:#1c2e25;margin:10px 0}
+.zone-card.selected{border-color:#b7e38e}
+.zone-head{display:flex;gap:8px;align-items:start;justify-content:space-between}
+.zone-head h3{font-size:18px;line-height:1.3;margin:0}
+.zone-card p{font-size:14px;line-height:1.42;color:#c4d3c4;margin:7px 0 10px}
+.zone-score{flex:none;border-radius:8px;background:#304c37;color:#d8f8b0;font-size:13px;font-weight:800;padding:8px}
+.zone-actions{display:grid;grid-template-columns:1fr 1.45fr;gap:7px}
+.zone-actions button,.zone-actions a{min-height:51px;font-size:13px;text-align:center}
+.zone-map-icon{display:grid;place-items:center;border:2px solid #b1d998;background:#22392d;border-radius:50%;box-shadow:0 2px 9px #111;color:#d1efab;font-weight:900;font-size:17px;}
+.reference-map-icon{display:grid;place-items:center;border:3px solid #ffdf8f;background:#6a4d19;color:#fff2cb;border-radius:12px;box-shadow:0 2px 12px #111;font-size:20px;font-weight:900;}
+.similarity-note{font-size:14px;color:#d8e8ce;background:#243a2c;padding:12px;border:1px solid #4a6751;border-radius:10px;margin:10px 0}
+.progress-note{background:#263d31;color:#dee9d9;border:1px solid #4a6652;border-radius:9px;padding:10px;font-size:13px;margin:10px 0}
+.message-preview{width:100%;min-height:180px;font-size:15px;margin:8px 0}
+.action-row button,.action-row a{min-height:48px}
+.status-stack{max-width:min(330px,calc(100% - 24px));max-height:120px;overflow:auto}
+.panel-collapsed #panel{min-width:0;max-width:none;width:65px;flex:0 0 65px}
+.panel-collapsed .compact-tabs{display:none}
+@media(max-width:760px){
+ #panel{min-width:0;max-width:none;width:100%;flex:0 0 min(57dvh,540px);max-height:65dvh}
+ .panel-head{padding:4px 12px}
+ .panel-head h2{font-size:19px;line-height:1.13}
+ .compact-tabs{padding:0 10px 6px;gap:6px}
+ .compact-tabs button{min-height:45px}
+ .panel-body{padding:8px 10px 24px}
+ .reference-hero{padding:12px;gap:5px;margin-bottom:8px}
+ .reference-hero h3{font-size:21px}
+ .reference-hero p{font-size:12px}
+ .quick-grid{gap:7px}
+ .quick-action{font-size:14px;min-height:65px;padding:9px!important;grid-template-columns:24px 1fr;gap:2px 5px}
+ .quick-action .quick-icon{font-size:21px}
+ .quick-action small{font-size:11px}
+ .quick-secondary{margin-top:7px}
+ .panel-collapsed #panel{width:100%;flex:0 0 65px}
+ .status-stack{max-height:80px;bottom:36px}
+}
+@media (orientation:landscape) and (max-height:650px) and (min-width:650px){
+ .workspace{flex-direction:row}
+ #panel{flex:0 0 42%;width:42%;min-width:280px;max-width:46%;max-height:none;height:100%}
+ .panel-collapsed #panel{flex:0 0 62px;width:62px}
+ .sheet-handle{display:none}
+ .quick-action{min-height:64px}
+}
+/* Keep all five core actions visible on a typical portrait or short Tesla display. */
+@media(max-width:760px){
+ #panel{flex-basis:min(60dvh,560px)}
+ .panel-collapsed #panel{flex-basis:65px}
+ .quick-action{min-height:58px;grid-template-rows:auto auto}
+ .quick-action small:not(#lidar-state){display:none}
+ .quick-action small#lidar-state{font-size:10px}
+ .quick-action>span:nth-child(2){align-self:center}
+ .quick-action:not(#lidar-toggle)>span:nth-child(2){grid-row:1/3}
+ .quick-grid{gap:6px}
+}
+@media (orientation:landscape) and (max-height:650px) and (min-width:650px){
+ #panel{flex:0 0 42%;width:42%;height:100%;max-height:none}
+ .panel-head{padding:7px 12px}
+ .panel-head h2{font-size:20px}
+ .compact-tabs{padding:0 10px 5px}
+ .compact-tabs button{min-height:44px}
+ .panel-body{padding:8px 10px 15px}
+ .reference-hero{padding:10px;gap:4px;margin-bottom:8px}
+ .reference-hero h3{font-size:21px}
+ .reference-hero p{font-size:12px}
+ .quick-grid{gap:7px}
+ .quick-action{min-height:56px;padding:8px!important;font-size:14px;grid-template-columns:24px 1fr}
+ .quick-action small:not(#lidar-state){display:none}
+ .quick-action>span:nth-child(2){align-self:center}
+ .quick-action:not(#lidar-toggle)>span:nth-child(2){grid-row:1/3}
+ .quick-secondary{margin-top:7px}
+ .panel-collapsed #panel{flex:0 0 62px;width:62px}
+}
